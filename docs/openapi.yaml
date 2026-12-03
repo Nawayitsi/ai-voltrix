@@ -1,0 +1,88 @@
+openapi: 3.1.0
+info:
+  title: VOLTRIX IoT API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      responses:
+        '200': { description: Service and database healthy }
+  /auth/login:
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Login' } } } }
+      responses: { '200': { description: Authenticated }, '401': { description: Invalid credentials }, '429': { description: Rate limited } }
+  /auth/refresh:
+    post: { responses: { '200': { description: Access session refreshed }, '401': { description: Invalid refresh token } } }
+  /auth/logout:
+    post: { responses: { '204': { description: Session revoked } } }
+  /me:
+    get: { security: [cookieAuth: []], responses: { '200': { description: Current profile } } }
+  /users:
+    get: { security: [cookieAuth: []], responses: { '200': { description: User list }, '403': { description: Admin required } } }
+    post:
+      security: [cookieAuth: []]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateUser' } } } }
+      responses: { '201': { description: User created }, '400': { description: Invalid payload }, '403': { description: Admin required }, '409': { description: Username or email exists } }
+  /sites:
+    get: { security: [cookieAuth: []], responses: { '200': { description: Sites } } }
+    post: { security: [cookieAuth: []], responses: { '201': { description: Site created }, '403': { description: Admin required } } }
+  /devices:
+    get: { security: [cookieAuth: []], responses: { '200': { description: Devices with live status } } }
+    post: { security: [cookieAuth: []], responses: { '201': { description: Device and one-time ingest token created } } }
+  /devices/{id}/latest:
+    get:
+      security: [cookieAuth: []]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Latest reading and status } }
+  /devices/{id}/readings:
+    get:
+      security: [cookieAuth: []]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: from, in: query, schema: { type: string, format: date-time } }, { name: to, in: query, schema: { type: string, format: date-time } }, { name: limit, in: query, schema: { type: integer, maximum: 2000 } }]
+      responses: { '200': { description: Paginated readings } }
+  /devices/{id}/stream:
+    get: { security: [cookieAuth: []], responses: { '200': { description: Server-Sent Events telemetry stream } } }
+  /ingest/telemetry:
+    post:
+      security: [deviceToken: []]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Telemetry' } } } }
+      responses: { '202': { description: Accepted }, '400': { description: Invalid payload }, '403': { description: Token/device mismatch } }
+  /alerts:
+    get: { security: [cookieAuth: []], responses: { '200': { description: Alerts } } }
+  /alerts/{id}/acknowledge:
+    patch: { security: [cookieAuth: []], responses: { '200': { description: Acknowledged }, '403': { description: Admin required } } }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: voltrix_access }
+    deviceToken: { type: http, scheme: bearer }
+  schemas:
+    Login:
+      type: object
+      required: [username, password]
+      properties: { username: { type: string }, password: { type: string, format: password } }
+    CreateUser:
+      type: object
+      required: [name, username, email, password, role]
+      properties:
+        name: { type: string, minLength: 2 }
+        username: { type: string, minLength: 3, pattern: '^[a-zA-Z0-9._-]+$' }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8 }
+        role: { type: string, enum: [admin, viewer] }
+    Telemetry:
+      type: object
+      required: [device_uid, measured_at, sequence, source, phase, voltage_v, current_a, power_w, energy_kwh, frequency_hz, power_factor, quality]
+      properties:
+        device_uid: { type: string, example: voltrix-esp32s3-001 }
+        measured_at: { type: string, format: date-time }
+        sequence: { type: integer, minimum: 0 }
+        source: { type: string, enum: [sensor, simulator] }
+        phase: { type: string, const: L1 }
+        voltage_v: { type: [number, 'null'], minimum: 0, maximum: 300 }
+        current_a: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        power_w: { type: [number, 'null'], minimum: 0, maximum: 30000 }
+        energy_kwh: { type: [number, 'null'], minimum: 0 }
+        frequency_hz: { type: [number, 'null'], minimum: 40, maximum: 70 }
+        power_factor: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        quality: { type: string, enum: [valid, timeout, invalid, partial] }

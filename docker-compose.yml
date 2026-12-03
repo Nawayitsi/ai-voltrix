@@ -1,0 +1,54 @@
+name: voltrix
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: voltrix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: voltrix
+      POSTGRES_USER: voltrix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - voltrix_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voltrix -d voltrix"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - voltrix_internal
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: voltrix-web
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: 3100
+      NODE_ENV: production
+      DATABASE_URL: postgresql://voltrix:${POSTGRES_PASSWORD}@postgres:5432/voltrix
+    ports:
+      - "127.0.0.1:3100:3100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/api/v1/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    networks:
+      - voltrix_internal
+
+networks:
+  voltrix_internal:
+    name: voltrix_internal
+    driver: bridge
+
+volumes:
+  voltrix_postgres_data:
+    name: voltrix_postgres_data
