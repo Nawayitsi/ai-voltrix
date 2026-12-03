@@ -33,4 +33,4 @@
 
 ## Hardware Dependency
 
-PZEM-004T UART still requires final validation on the physical device. Simulator mode and demo seeding are disabled; the dashboard stays empty/offline until authenticated MQTT telemetry arrives from the ESP32-S3.
+PZEM-004T UART still requires final validation on the physical device. Simulator mode and demo seeding are disabled; the dashboard stays empty/offline until authenticated MQTT telemetry arrives from the ESP32 DevKit V1.

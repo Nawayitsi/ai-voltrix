@@ -1,6 +1,6 @@
 # VOLTRIX IoT Energy Monitoring MVP
 
-Web monitoring listrik satu fase untuk ESP32-S3 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
+Web monitoring listrik satu fase untuk ESP32 DevKit V1 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
 
 ## Stack
 
@@ -47,6 +47,8 @@ retain   false
 ```
 
 Firmware menggunakan `source: sensor`; timeout PZEM menggunakan `quality: timeout` dan nilai pengukuran `null`, bukan nol. Password MQTT dibuat saat deployment dan tidak disimpan di Git. Domain web berada di balik Cloudflare, sehingga ESP memakai alamat LAN broker; akses MQTT lintas internet harus menggunakan TLS atau tunnel yang sesuai.
+
+Identifier perangkat lama `voltrix-esp32s3-001` tetap dipakai untuk menjaga kompatibilitas database dan ACL MQTT, meskipun hardware aktualnya adalah ESP32 DevKit V1.
 
 ## Auth dan role
 

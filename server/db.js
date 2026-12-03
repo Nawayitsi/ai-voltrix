@@ -24,7 +24,7 @@ async function migrate() {
 
 async function seed() {
   const seedDemoData = process.env.SEED_DEMO_DATA === "true";
-  const site = await pool.query("INSERT INTO sites(name,timezone,description) SELECT 'Rumah Voltrix','Asia/Jakarta','Lokasi perangkat ESP32-S3 + PZEM-004T' WHERE NOT EXISTS(SELECT 1 FROM sites) RETURNING id");
+  const site = await pool.query("INSERT INTO sites(name,timezone,description) SELECT 'Rumah Voltrix','Asia/Jakarta','Lokasi perangkat ESP32 DevKit V1 + PZEM-004T' WHERE NOT EXISTS(SELECT 1 FROM sites) RETURNING id");
   const siteId = site.rows[0]?.id || (await pool.query("SELECT id FROM sites ORDER BY created_at LIMIT 1")).rows[0].id;
   await pool.query("INSERT INTO app_settings(site_id,tariff_rupiah_kwh) VALUES($1,NULL) ON CONFLICT(site_id) DO NOTHING", [siteId]);
   const adminPassword = process.env.ADMIN_PASSWORD; if (!adminPassword) throw new Error("ADMIN_PASSWORD is required");

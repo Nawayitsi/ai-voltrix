@@ -1,10 +1,10 @@
-# Firmware VOLTRIX ESP32-S3
+# Firmware VOLTRIX ESP32 DevKit V1
 
 Firmware ini membaca PZEM-004T v3 melalui UART dan mengirim telemetry ke MQTT setiap 5 detik. Wi-Fi dan kredensial MQTT disimpan di NVS ESP, bukan ditanam di source code.
 
 ## Perangkat dan pin
 
-- Board default: ESP32-S3 DevKitC-1.
+- Board default: DOIT ESP32 DevKit V1.
 - PZEM TX → GPIO 16 ESP (RX).
 - PZEM RX → GPIO 17 ESP (TX).
 - GND PZEM/adapter → GND ESP.
@@ -15,7 +15,7 @@ Pin dapat diubah melalui `PZEM_RX_PIN` dan `PZEM_TX_PIN` di `platformio.ini`. Ja
 ## Upload firmware
 
 1. Buka `voltrix_firmware/voltrix_firmware.ino` di Arduino IDE.
-2. Pilih board **ESP32S3 Dev Module** dan aktifkan **USB CDC On Boot**.
+2. Pilih board **DOIT ESP32 DEVKIT V1**.
 3. Pastikan library WiFiManager, PubSubClient, ArduinoJson, PZEM004Tv30, Adafruit GFX, dan Adafruit SSD1306 terpasang.
 4. Hubungkan port USB bertanda **USB** atau **UART** menggunakan kabel data.
 5. Jalankan **Upload**, lalu buka Serial Monitor 115200 baud.
@@ -60,7 +60,7 @@ Untuk mengulang setup, tahan tombol **BOOT** selama minimal 3 detik ketika ESP b
 3. Coba kedua konektor board jika board memiliki port `USB` dan `UART`.
 4. Masuk ke download mode: tahan **BOOT**, tekan-lepas **RESET**, lalu lepaskan **BOOT**.
 5. Di macOS cek apakah muncul `/dev/cu.usbmodem*`, `/dev/cu.SLAB_USBtoUART*`, atau `/dev/cu.wchusbserial*`.
-6. Jika board memakai chip CP210x atau CH34x, pasang driver resmi sesuai chip. ESP32-S3 native USB biasanya tidak memerlukan driver tambahan.
+6. Jika board memakai chip CP210x atau CH34x, pasang driver resmi sesuai chip USB-to-serial pada board.
 7. Tutup Serial Monitor/aplikasi lain yang sedang memakai port sebelum upload.
 
 Jika tidak ada perangkat baru sama sekali di System Information → USB setelah kabel dan port diganti, penyebabnya hampir pasti kabel, konektor, suplai daya, atau board—bukan konfigurasi MQTT.
@@ -68,3 +68,5 @@ Jika tidak ada perangkat baru sama sekali di System Information → USB setelah 
 ## Kontrak telemetry
 
 Firmware publish JSON QoS 0 ke topic perangkat. Broker membatasi akun perangkat agar hanya dapat menulis ke topic tersebut; backend berlangganan dengan QoS 1. Payload menggunakan `source: sensor`. Jika PZEM timeout, semua nilai ukur dikirim sebagai `null` dengan `quality: timeout`, bukan angka nol palsu.
+
+Identifier MQTT `voltrix-esp32s3-001` dipertahankan sebagai ID perangkat lama agar database, ACL broker, dan kredensial deployment tidak terputus; identifier tersebut tidak lagi menunjukkan model board.
