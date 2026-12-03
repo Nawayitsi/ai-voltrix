@@ -1,11 +1,16 @@
 node_modules/
 dist/
+firmware/.pio/
 backups/
 .env
 .env.*
 !.env.example
 *.dump
 *.backup
+mqtt-device-credentials.txt
+mosquitto/config/password_file
+mosquitto/data/
+mosquitto/log/
 .DS_Store
 *.log
 *.tsbuildinfo

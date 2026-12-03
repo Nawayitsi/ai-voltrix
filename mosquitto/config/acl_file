@@ -1,0 +1,6 @@
+user voltrix-backend
+topic read voltrix/telemetry/+
+topic read $SYS/broker/version
+
+user voltrix-esp32s3-001
+topic write voltrix/telemetry/voltrix-esp32s3-001

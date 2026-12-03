@@ -1,11 +1,11 @@
 # VOLTRIX IoT Energy Monitoring MVP
 
-Web monitoring listrik satu fase untuk ESP32-S3 + PZEM-004T. Karena PZEM fisik belum berhasil dibaca, deployment saat ini menggunakan simulator lima detik dan selalu menandai data sebagai **Demo Data**.
+Web monitoring listrik satu fase untuk ESP32-S3 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
 
 ## Stack
 
 - React 19, Vite, TypeScript, TanStack Query, Recharts.
-- Express 5, Zod, Argon2id, access/refresh cookies, SSE.
+- Express 5, MQTT.js, Mosquitto, Zod, Argon2id, access/refresh cookies, SSE.
 - PostgreSQL 17, Drizzle schema, versioned SQL migrations.
 - Docker Compose, Nginx/SafeLine reverse proxy.
 - Vitest contract tests dan deployed API smoke test.
@@ -22,6 +22,7 @@ curl http://127.0.0.1:3100/api/v1/health
 ```
 
 Migrasi dan seed berjalan idempoten saat backend mulai. Tidak ada migrasi destruktif atau penghapusan volume.
+Data contoh hanya dibuat bila `SEED_DEMO_DATA=true`; deployment perangkat nyata menggunakan `false`.
 
 ## Development dan verifikasi
 
@@ -33,17 +34,19 @@ npm run build
 VOLTRIX_TEST_URL=https://voltrix.example.com npm test
 ```
 
-## Simulator
+## MQTT perangkat
 
-Simulator internal aktif bila `ENABLE_SIMULATOR=true`. Simulator eksternal:
+Broker hanya menerima client terautentikasi dan ACL membatasi perangkat ke topic miliknya. Format publish:
 
-```bash
-SIMULATOR_DEVICE_TOKEN='token-device' \
-VOLTRIX_INGEST_URL='http://127.0.0.1:3100/api/v1/ingest/telemetry' \
-npm run simulator
+```text
+broker   20.20.20.11:1883 (LAN Duekku)
+client   voltrix-esp32s3-001
+topic    voltrix/telemetry/voltrix-esp32s3-001
+qos      0 (firmware; backend subscription qos 1)
+retain   false
 ```
 
-Firmware nyata menggunakan `source: sensor`; timeout PZEM menggunakan `quality: timeout` dan nilai pengukuran `null`, bukan nol.
+Firmware menggunakan `source: sensor`; timeout PZEM menggunakan `quality: timeout` dan nilai pengukuran `null`, bukan nol. Password MQTT dibuat saat deployment dan tidak disimpan di Git. Domain web berada di balik Cloudflare, sehingga ESP memakai alamat LAN broker; akses MQTT lintas internet harus menggunakan TLS atau tunnel yang sesuai.
 
 ## Auth dan role
 
@@ -55,7 +58,6 @@ Registrasi publik nonaktif. Kredensial awal berasal dari environment dan wajib d
 
 ## Status telemetry
 
-- `demo`: update terbaru berasal dari simulator.
 - `online`: data sensor diterima ≤15 detik.
 - `delayed`: data terakhir 15–60 detik.
 - `offline`: data terakhir >60 detik.
@@ -79,7 +81,7 @@ Restore harus diuji di database terpisah sebelum dijadikan prosedur production.
 
 ## Batasan MVP
 
-- PZEM-004T belum tervalidasi; seluruh telemetry awal adalah demo.
+- PZEM-004T perlu diuji end-to-end pada perangkat fisik sebelum instalasi permanen.
 - Alert engine lengkap, notifikasi, agregasi jangka panjang, password-change UI, dan ML berada di fase berikutnya.
 - Estimasi biaya hanya muncul setelah admin memasukkan tarif manual dan bukan tagihan resmi PLN.
 - Instalasi tegangan tinggi harus dilakukan dalam enclosure yang sesuai oleh tenaga kompeten.

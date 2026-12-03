@@ -36,11 +36,34 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mqtt:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/api/v1/health >/dev/null || exit 1"]
       interval: 10s
       timeout: 4s
       retries: 6
+    networks:
+      - voltrix_internal
+
+  mqtt:
+    image: eclipse-mosquitto:2.0.20
+    container_name: voltrix-mqtt
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${MQTT_PUBLIC_PORT:-1883}:1883"
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/config/acl_file:/mosquitto/config/acl_file:ro
+      - ./mosquitto/config/password_file:/mosquitto/config/password_file:ro
+      - voltrix_mqtt_data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -u \"$${MQTT_BACKEND_USERNAME}\" -P \"$${MQTT_BACKEND_PASSWORD}\" -t '$$SYS/broker/version' -C 1 -W 5 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 6s
+      retries: 8
     networks:
       - voltrix_internal
 
@@ -52,3 +75,5 @@ networks:
 volumes:
   voltrix_postgres_data:
     name: voltrix_postgres_data
+  voltrix_mqtt_data:
+    name: voltrix_mqtt_data

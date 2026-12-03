@@ -23,6 +23,7 @@ async function migrate() {
 }
 
 async function seed() {
+  const seedDemoData = process.env.SEED_DEMO_DATA === "true";
   const site = await pool.query("INSERT INTO sites(name,timezone,description) SELECT 'Rumah Voltrix','Asia/Jakarta','Lokasi perangkat ESP32-S3 + PZEM-004T' WHERE NOT EXISTS(SELECT 1 FROM sites) RETURNING id");
   const siteId = site.rows[0]?.id || (await pool.query("SELECT id FROM sites ORDER BY created_at LIMIT 1")).rows[0].id;
   await pool.query("INSERT INTO app_settings(site_id,tariff_rupiah_kwh) VALUES($1,NULL) ON CONFLICT(site_id) DO NOTHING", [siteId]);
@@ -33,10 +34,10 @@ async function seed() {
     ('Administrator','admin','admin@voltrix.local',$1,'admin'),('Viewer','viewer','viewer@voltrix.local',$2,'viewer')
     ON CONFLICT(username) DO NOTHING`, [adminHash, viewerHash]);
   const device = await pool.query(`INSERT INTO devices(site_id,device_uid,name,phase_mode,firmware_version,status,last_seen_at)
-    VALUES($1,'voltrix-esp32s3-001','PZEM Rumah Utama','single_phase','v1.0.0','online',NOW())
+    VALUES($1,'voltrix-esp32s3-001','PZEM Rumah Utama','single_phase','v1.0.0','offline',NULL)
     ON CONFLICT(device_uid) DO UPDATE SET site_id=EXCLUDED.site_id RETURNING id`, [siteId]);
   const deviceId = device.rows[0].id;
-  await pool.query(`INSERT INTO readings(device_id,measured_at,sequence,source,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor)
+  if (seedDemoData) await pool.query(`INSERT INTO readings(device_id,measured_at,sequence,source,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor)
     SELECT $1,point_time,ROW_NUMBER() OVER(ORDER BY point_time),'simulator','valid',
       221.5+SIN(EXTRACT(EPOCH FROM point_time)/780)*1.7,
       (430+SIN(EXTRACT(EPOCH FROM point_time)/1260)*95)/221.5/0.94,
@@ -51,7 +52,7 @@ async function seed() {
   await pool.query(`INSERT INTO threshold_rules(device_id,metric,operator,threshold_value,severity,hysteresis,duration_seconds)
     SELECT $1,* FROM (VALUES ('voltage_v','>',240,'warning',2,10),('voltage_v','<',200,'critical',2,10),('current_a','>',20,'warning',1,15),('power_w','>',4000,'critical',200,10),('power_factor','<',0.80,'warning',0.03,30)) v(metric,operator,threshold_value,severity,hysteresis,duration_seconds)
     WHERE NOT EXISTS(SELECT 1 FROM threshold_rules WHERE device_id=$1)`, [deviceId]);
-  await pool.query(`INSERT INTO alerts(device_id,severity,metric,observed_value,status,message,triggered_at,acknowledged_at,resolved_at)
+  if (seedDemoData) await pool.query(`INSERT INTO alerts(device_id,severity,metric,observed_value,status,message,triggered_at,acknowledged_at,resolved_at)
     SELECT * FROM (VALUES
       ($1::uuid,'warning','voltage_v',241.2,'acknowledged','Tegangan sempat melewati threshold 240 V.',NOW()-INTERVAL '8 hours',NOW()-INTERVAL '7 hours 55 minutes',NULL),
       ($1::uuid,'critical','sensor_status',NULL,'resolved','Perangkat sempat berhenti mengirim telemetry.',NOW()-INTERVAL '1 day',NOW()-INTERVAL '23 hours 58 minutes',NOW()-INTERVAL '23 hours 50 minutes')) v(device_id,severity,metric,observed_value,status,message,triggered_at,acknowledged_at,resolved_at)
