@@ -2,6 +2,37 @@
 
 Web monitoring listrik satu fase untuk ESP32 DevKit V1 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
 
+> **Status:** MVP. Halaman AI Insights masih `Coming Soon`; prediksi dan deteksi anomali belum aktif. Pembacaan PZEM pada perangkat fisik masih perlu validasi akhir.
+
+## Alur sistem
+
+```mermaid
+flowchart LR
+  A["PZEM-004T<br/>ukur listrik"] --> B["ESP32 DevKit V1<br/>firmware VOLTRIX"]
+  B -->|"JSON tiap 5 detik"| C["Mosquitto<br/>topic per perangkat"]
+  C -->|"subscribe"| D["Express API<br/>validasi dan simpan"]
+  D --> E[(PostgreSQL)]
+  D -->|"SSE telemetry"| F["Dashboard React"]
+  E -->|"API histori dan ringkasan"| F
+```
+
+1. PZEM membaca tegangan, arus, daya, energi, frekuensi, dan faktor daya. ESP32 mengambil data melalui UART dan menampilkan status pada OLED.
+2. ESP32 mengirim payload `source: sensor` ke `voltrix/telemetry/<device_uid>`. Akun dan ACL broker membatasi perangkat ke topic miliknya.
+3. Backend memastikan UID pada topic cocok dengan payload, memvalidasi nilai, dan memeriksa perangkat yang terdaftar. Data disimpan di tabel `readings`; pasangan perangkat dan `sequence` mencegah duplikat.
+4. Backend mengirim pembacaan baru melalui Server-Sent Events (SSE). Dashboard juga mengambil ringkasan dan histori melalui API. Saat sensor timeout, nilai ukur dikirim sebagai `null` dan UI menampilkan `—`.
+5. Status perangkat dihitung dari pembacaan terakhir: **online** sampai 15 detik, **delayed** setelah 15 detik, dan **offline** setelah 60 detik. Estimasi biaya memakai tarif manual dari admin.
+
+Endpoint HTTP `/api/v1/ingest/telemetry` juga tersedia dengan bearer token perangkat. Simulator memakai kontrak payload yang sama dan diberi label demo; mode itu nonaktif pada konfigurasi perangkat nyata.
+
+## Fitur MVP
+
+- Login Admin dan Viewer, dengan pembatasan akses di backend.
+- Overview, Live Monitoring, histori grafik, dan ekspor CSV.
+- Daftar perangkat, pengguna, alert, threshold, dan pengaturan tarif. Pembuatan perangkat dan pengguna hanya untuk Admin.
+- Migrasi database dan data awal saat backend pertama kali menyala. Data demo hanya dibuat jika `SEED_DEMO_DATA=true`.
+
+Evaluasi threshold dan notifikasi otomatis belum berjalan. Lihat [rencana implementasi](./IMPLEMENTATION_PLAN.md) untuk pekerjaan berikutnya.
+
 ## Stack
 
 - React 19, Vite, TypeScript, TanStack Query, Recharts.
@@ -14,12 +45,21 @@ Lihat [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) dan [OpenAPI](./docs/op
 
 ## Menjalankan
 
+Prasyarat: Docker dengan Compose, serta port 3100 (web) dan 1883 (MQTT) yang tersedia. Jalankan dari root repo:
+
 ```bash
 cp .env.example .env
-# isi seluruh nilai change_me
-docker compose up -d --build
+# Edit .env: ganti seluruh placeholder dengan rahasia acak milikmu.
+# Atur POSTGRES_PASSWORD, ADMIN_PASSWORD, VIEWER_PASSWORD,
+# SESSION_SECRET, dan SIMULATOR_DEVICE_TOKEN.
+sh ops/setup-mqtt.sh "$PWD"
+docker compose ps
 curl http://127.0.0.1:3100/api/v1/health
 ```
+
+`ops/setup-mqtt.sh` membuat akun broker dan file kredensial perangkat, mengisi konfigurasi MQTT di `.env`, lalu menjalankan Docker Compose. File `.env`, `mqtt-device-credentials.txt`, dan `mosquitto/config/password_file` diabaikan Git. Buka `http://127.0.0.1:3100` dan login sebagai `admin` dengan nilai `ADMIN_PASSWORD` di `.env`.
+
+Skrip tersebut menyiapkan perangkat contoh `voltrix-esp32s3-001` dengan alamat broker LAN `20.20.20.11`. Sesuaikan host MQTT saat mengonfigurasi ESP32 jika jaringanmu berbeda. Untuk menguji jalur broker sampai database setelah container sehat, jalankan `sh ops/verify-mqtt.sh "$PWD"` di lingkungan uji; skrip ini menyisipkan satu pembacaan contoh bertanda `sensor`.
 
 Migrasi dan seed berjalan idempoten saat backend mulai. Tidak ada migrasi destruktif atau penghapusan volume.
 Data contoh hanya dibuat bila `SEED_DEMO_DATA=true`; deployment perangkat nyata menggunakan `false`.
@@ -27,12 +67,14 @@ Data contoh hanya dibuat bila `SEED_DEMO_DATA=true`; deployment perangkat nyata 
 ## Development dan verifikasi
 
 ```bash
-npm install
+npm ci
 npm run check
 npm test
 npm run build
 VOLTRIX_TEST_URL=https://voltrix.example.com npm test
 ```
+
+`npm run dev` menjalankan Vite dan API lokal; siapkan PostgreSQL serta environment backend terlebih dahulu. Panduan pin, library, upload firmware, dan setup Wi-Fi tersedia di [firmware/README.md](./firmware/README.md).
 
 ## MQTT perangkat
 
