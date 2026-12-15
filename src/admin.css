@@ -1,0 +1,86 @@
+/* Management controls follow the existing compact card and sage palette. */
+.device-actions,
+.users-list>div>span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: max-content;
+}
+
+.device-actions button,
+.users-list>div>span:last-child button {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card2);
+  color: var(--sage-dark);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+
+.device-actions button:hover,
+.users-list>div>span:last-child button:hover {
+  background: var(--sage-pale);
+  border-color: var(--sage);
+}
+
+.device-actions button:last-child,
+.users-list>div>span:last-child button:last-child {
+  color: var(--danger);
+  background: var(--card);
+}
+
+.device-actions button:last-child:hover,
+.users-list>div>span:last-child button:last-child:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--card));
+}
+
+.device-actions button:focus-visible,
+.users-list>div>span:last-child button:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+
+.devices-list article {
+  grid-template-columns: 42px minmax(130px, 1.4fr) minmax(65px, .65fr) minmax(70px, .7fr) auto auto;
+  gap: 12px;
+}
+
+.users-list>div {
+  grid-template-columns: minmax(100px, 1fr) minmax(100px, .8fr) minmax(150px, 1.3fr) minmax(65px, .5fr) minmax(145px, auto);
+  align-items: center;
+}
+
+.device-form {
+  grid-template-columns: repeat(4, minmax(120px, 1fr)) auto auto;
+}
+
+.device-form input {
+  min-width: 0;
+  width: 100%;
+}
+
+.device-form button[type="button"],
+.user-form button[type="button"] {
+  background: var(--card2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 1100px) {
+  .devices-list article { grid-template-columns: 42px minmax(140px, 1fr) auto; }
+  .devices-list article>span:not(.status) { display: none; }
+  .device-actions { grid-column: 2 / -1; justify-content: flex-start; }
+  .device-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 700px) {
+  .users-list { overflow-x: auto; }
+  .users-list>div { min-width: 650px; }
+  .device-form { grid-template-columns: 1fr; }
+}
