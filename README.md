@@ -2,7 +2,7 @@
 
 Web monitoring listrik satu fase untuk ESP32 DevKit V1 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
 
-> **Status:** MVP. Halaman AI Insights masih `Coming Soon`; prediksi dan deteksi anomali belum aktif. Pembacaan PZEM pada perangkat fisik masih perlu validasi akhir.
+> **Status:** MVP. Alur ML dasar sudah tersedia, tetapi model belum dapat dilatih dari backup yang ada karena semuanya berisi data simulator. Pembacaan PZEM pada perangkat fisik masih perlu validasi akhir.
 
 ## Alur sistem
 
@@ -30,6 +30,7 @@ Endpoint HTTP `/api/v1/ingest/telemetry` juga tersedia dengan bearer token peran
 - Overview, Live Monitoring, histori grafik, dan ekspor CSV.
 - Daftar perangkat, pengguna, alert, threshold, dan pengaturan tarif. Pembuatan perangkat dan pengguna hanya untuk Admin.
 - Migrasi database dan data awal saat backend pertama kali menyala. Data demo hanya dibuat jika `SEED_DEMO_DATA=true`.
+- AI Insights menampilkan perkiraan dan pemeriksaan anomali setelah model lulus validasi pada data sensor nyata.
 
 Evaluasi threshold dan notifikasi otomatis belum berjalan. Lihat [rencana implementasi](./IMPLEMENTATION_PLAN.md) untuk pekerjaan berikutnya.
 
@@ -40,6 +41,7 @@ Evaluasi threshold dan notifikasi otomatis belum berjalan. Lihat [rencana implem
 - PostgreSQL 17, Drizzle schema, versioned SQL migrations.
 - Docker Compose, Nginx/SafeLine reverse proxy.
 - Vitest contract tests dan deployed API smoke test.
+- Python standar untuk ekspor dataset, training baseline, dan validasi kronologis.
 
 Lihat [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) dan [OpenAPI](./docs/openapi.yaml).
 
@@ -59,7 +61,7 @@ curl http://127.0.0.1:3100/api/v1/health
 
 `ops/setup-mqtt.sh` membuat akun broker dan file kredensial perangkat, mengisi konfigurasi MQTT di `.env`, lalu menjalankan Docker Compose. File `.env`, `mqtt-device-credentials.txt`, dan `mosquitto/config/password_file` diabaikan Git. Buka `http://127.0.0.1:3100` dan login sebagai `admin` dengan nilai `ADMIN_PASSWORD` di `.env`.
 
-Skrip tersebut menyiapkan perangkat contoh `voltrix-esp32s3-001` dengan alamat broker LAN `20.20.20.11`. Sesuaikan host MQTT saat mengonfigurasi ESP32 jika jaringanmu berbeda. Untuk menguji jalur broker sampai database setelah container sehat, jalankan `sh ops/verify-mqtt.sh "$PWD"` di lingkungan uji; skrip ini menyisipkan satu pembacaan contoh bertanda `sensor`.
+Skrip tersebut menyiapkan perangkat contoh `voltrix-esp32s3-001` dengan alamat broker LAN `20.20.20.11`. Sesuaikan host MQTT saat mengonfigurasi ESP32 jika jaringanmu berbeda. Untuk menguji jalur broker sampai database setelah container sehat, jalankan `sh ops/verify-mqtt.sh "$PWD"` di lingkungan uji; skrip ini menyisipkan satu pembacaan contoh dengan `quality=partial` agar tidak masuk dataset ML.
 
 Migrasi dan seed berjalan idempoten saat backend mulai. Tidak ada migrasi destruktif atau penghapusan volume.
 Data contoh hanya dibuat bila `SEED_DEMO_DATA=true`; deployment perangkat nyata menggunakan `false`.
@@ -75,6 +77,23 @@ VOLTRIX_TEST_URL=https://voltrix.example.com npm test
 ```
 
 `npm run dev` menjalankan Vite dan API lokal; siapkan PostgreSQL serta environment backend terlebih dahulu. Panduan pin, library, upload firmware, dan setup Wi-Fi tersedia di [firmware/README.md](./firmware/README.md).
+
+## Dataset, training, dan alur ML
+
+Backup yang ada saat ini berisi **8.794 pembacaan simulator** pada salinan SQL terbesar, dan backup lain juga hanya berisi simulator. Tidak ada dataset sensor nyata yang layak untuk melatih model produksi dalam backup repo. Dataset mentah dan model hasil training diabaikan Git.
+
+Setelah ESP32 mengumpulkan data nyata, jalankan perintah berikut pada host yang memiliki container PostgreSQL:
+
+```bash
+sh ops/export-ml-dataset.sh
+python3 ml/train.py --dataset ml/data/real-readings.csv --device voltrix-esp32s3-001
+```
+
+Alurnya: `readings` PostgreSQL → CSV khusus `source=sensor` dan `quality=valid` → median daya per jam → pemisahan train/validasi menurut waktu → profil median untuk 24 jam lokal → perbandingan MAE dengan baseline konstan → model JSON per perangkat → API `/api/v1/devices/:id/insights` → halaman AI Insights. Training menolak data simulator, durasi di bawah 14 hari, cakupan di bawah 70%, validasi di bawah 48 jam, atau model yang kalah dari baseline konstan. Model yang datanya lebih tua dari 48 jam ditandai perlu dilatih ulang.
+
+Dashboard menampilkan perkiraan daya 24 jam, estimasi energi 7 hari dari profil per jam, MAE/RMSE validasi, dan selisih pembacaan terbaru terhadap pola. Pemeriksaan anomali ini **belum membuat alert otomatis**. API menyediakan rentang berdasarkan galat validasi; estimasi 7 hari belum divalidasi terpisah. Penjelasan format dan syarat dataset ada di [ml/data/README.md](./ml/data/README.md).
+
+Untuk menguji kode ML tanpa data produksi: `python3 -m unittest discover -s ml -p 'test_*.py'`. Tes membuat data buatan sementara dan tidak menghasilkan model produksi.
 
 ## MQTT perangkat
 
@@ -126,6 +145,6 @@ Restore harus diuji di database terpisah sebelum dijadikan prosedur production.
 ## Batasan MVP
 
 - PZEM-004T perlu diuji end-to-end pada perangkat fisik sebelum instalasi permanen.
-- Alert engine lengkap, notifikasi, agregasi jangka panjang, password-change UI, dan ML berada di fase berikutnya.
+- Alert engine lengkap, notifikasi, agregasi jangka panjang, password-change UI, dan model ML yang lebih maju berada di fase berikutnya.
 - Estimasi biaya hanya muncul setelah admin memasukkan tarif manual dan bukan tagihan resmi PLN.
 - Instalasi tegangan tinggi harus dilakukan dalam enclosure yang sesuai oleh tenaga kompeten.

@@ -41,6 +41,13 @@ paths:
       security: [cookieAuth: []]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: from, in: query, schema: { type: string, format: date-time } }, { name: to, in: query, schema: { type: string, format: date-time } }, { name: limit, in: query, schema: { type: integer, maximum: 2000 } }]
       responses: { '200': { description: Paginated readings } }
+  /devices/{id}/insights:
+    get:
+      security: [cookieAuth: []]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Model status; forecast and anomaly only for a fresh validated model }
+        '404': { description: Device not found }
   /devices/{id}/stream:
     get: { security: [cookieAuth: []], responses: { '200': { description: Server-Sent Events telemetry stream } } }
   /ingest/telemetry:

@@ -18,7 +18,7 @@
 5. Five-second simulator labeled `source=simulator`; UI always displays `Demo Data`.
 6. Live SSE updates, online/delayed/offline/demo status, overview KPIs, history, filters, and CSV.
 7. Alert read/acknowledge, manual tariff settings, light/dark mode, mobile layout, error/loading/timeout states.
-8. AI page remains `Coming Soon`; no fake forecast or anomaly claims.
+8. AI page waits for validated real-sensor data; no fake forecast or anomaly claims.
 9. OpenAPI contract, unit contract tests, deployed API smoke test, health checks, and setup documentation.
 
 ## Phase 2 — Next
@@ -27,9 +27,16 @@
 - Password-change and user-management screens, scheduled backup/restore drill, long-term aggregation and retention jobs.
 - Mature multi-site administration and notification preferences.
 
+## ML Baseline — Implemented, Waiting for Real Data
+
+- Export valid sensor readings to a private CSV, aggregate median power by hour, train a local-hour profile, and validate on a chronological holdout.
+- Reject simulator, short or sparse datasets, and models that lose to a constant baseline.
+- Serve a 24-hour power forecast, derived 7-day energy estimate, and latest-reading deviation only while the model is fresh.
+- Existing SQL backups contain simulator data only; no trained production model is committed. A real sensor dataset and physical PZEM validation are still required.
+
 ## Phase 3 — Deferred Until Real Data Exists
 
-- Python ML service, forecast runs/points, anomaly evaluation, model registry, three-phase readings, and L1/L2/L3 UI.
+- Managed training service, model registry, independently validated 7-day forecasts, automated anomaly alert lifecycle, three-phase readings, and L1/L2/L3 UI.
 
 ## Hardware Dependency
 

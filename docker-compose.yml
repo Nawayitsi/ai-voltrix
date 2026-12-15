@@ -30,9 +30,12 @@ services:
     environment:
       PORT: 3100
       NODE_ENV: production
+      ML_MODEL_DIR: /app/ml/models
       DATABASE_URL: postgresql://voltrix:${POSTGRES_PASSWORD}@postgres:5432/voltrix
     ports:
       - "127.0.0.1:3100:3100"
+    volumes:
+      - ./ml/models:/app/ml/models:ro
     depends_on:
       postgres:
         condition: service_healthy

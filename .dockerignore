@@ -5,6 +5,8 @@ firmware/.pio
 .env
 *.log
 backups
+ml/data
+ml/models
 mqtt-device-credentials.txt
 mosquitto/config/password_file
 mosquitto/data
