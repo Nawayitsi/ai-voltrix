@@ -13,6 +13,7 @@ import { initializeDatabase, pool, query, sha256 } from "./db.js";
 import { createUserSchema, ingestSchema, loginSchema } from "./contracts.js";
 import { startMqttBridge } from "./mqtt.js";
 import { buildInsights, buildWaiting, loadModel } from "./ml.js";
+import { csvLine, historyBounds } from "./history.js";
 import { evaluateThresholds } from "./thresholds.js";
 
 const app=express(); const port=Number(process.env.PORT||3100); const isProduction=process.env.NODE_ENV==="production"; const sessionSecret=process.env.SESSION_SECRET; if(!sessionSecret)throw new Error("SESSION_SECRET is required"); const __dirname=path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +55,50 @@ app.post("/api/v1/devices/:id/token/revoke",auth,roles("admin"),async(req,res)=>
 
 app.get("/api/v1/devices/:id/latest",auth,async(req,res)=>{const row=(await query(`SELECT r.*,d.device_uid,d.name device_name,d.last_seen_at,${statusSql} live_status FROM devices d LEFT JOIN app_settings s ON s.site_id=d.site_id LEFT JOIN LATERAL(SELECT * FROM readings WHERE device_id=d.id ORDER BY measured_at DESC LIMIT 1)r ON true LEFT JOIN LATERAL(SELECT r2.source,r2.quality FROM readings r2 WHERE r2.device_id=d.id ORDER BY measured_at DESC LIMIT 1)latest ON true WHERE d.id=$1`,[req.params.id])).rows[0];if(!row)return res.status(404).json({error:"not_found"});res.json(row);});
 app.get("/api/v1/devices/:id/readings",auth,async(req,res)=>{const q=z.object({from:z.string().datetime().optional(),to:z.string().datetime().optional(),limit:z.coerce.number().int().min(1).max(2000).default(500),page:z.coerce.number().int().min(1).default(1)}).safeParse(req.query);if(!q.success)return res.status(400).json({error:"invalid_query"});const from=q.data.from||new Date(Date.now()-86400000).toISOString();const to=q.data.to||new Date().toISOString();const offset=(q.data.page-1)*q.data.limit;const rows=(await query("SELECT * FROM readings WHERE device_id=$1 AND measured_at BETWEEN $2 AND $3 ORDER BY measured_at DESC LIMIT $4 OFFSET $5",[req.params.id,from,to,q.data.limit,offset])).rows;res.json({page:q.data.page,limit:q.data.limit,items:rows});});
+
+app.get("/api/v1/devices/:id/history",auth,async(req,res)=>{
+  if(!z.string().uuid().safeParse(req.params.id).success)return res.status(400).json({error:"invalid_device_id"});
+  const range=typeof req.query.range==="string"?req.query.range:"24h";
+  const bounds=historyBounds(range);
+  if(!bounds)return res.status(400).json({error:"invalid_range"});
+  const [series,recent]=await Promise.all([
+    query(`SELECT date_bin($4::interval,measured_at,TIMESTAMPTZ '2000-01-01') AS at,
+      AVG(power_w) AS power_w,AVG(voltage_v) AS voltage_v,COUNT(*)::integer AS samples
+      FROM readings WHERE device_id=$1 AND source='sensor' AND measured_at BETWEEN $2 AND $3
+      GROUP BY 1 ORDER BY 1`,[req.params.id,bounds.from,bounds.to,bounds.bucket]),
+    query(`SELECT id,measured_at,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor
+      FROM readings WHERE device_id=$1 AND source='sensor' AND measured_at BETWEEN $2 AND $3
+      ORDER BY measured_at DESC,id DESC LIMIT 25`,[req.params.id,bounds.from,bounds.to]),
+  ]);
+  res.json({range,from:bounds.from,to:bounds.to,total_readings:series.rows.reduce((sum,row)=>sum+row.samples,0),points:series.rows,recent:recent.rows});
+});
+
+app.get("/api/v1/devices/:id/history.csv",auth,async(req,res)=>{
+  if(!z.string().uuid().safeParse(req.params.id).success)return res.status(400).json({error:"invalid_device_id"});
+  const range=typeof req.query.range==="string"?req.query.range:"24h";
+  const bounds=historyBounds(range);
+  if(!bounds)return res.status(400).json({error:"invalid_range"});
+  res.setHeader("Content-Type","text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition",`attachment; filename="voltrix-${range}.csv"`);
+  res.setHeader("Cache-Control","no-store");
+  res.write("measured_at,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor\n");
+  let cursor=null;
+  while(!res.destroyed){
+    const values=[req.params.id,bounds.from,bounds.to];
+    const after=cursor?"AND (measured_at,id)>($4::timestamptz,$5::uuid)":"";
+    if(cursor)values.push(cursor.measured_at,cursor.id);
+    values.push(2000);
+    const rows=(await query(`SELECT id,measured_at,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor
+      FROM readings WHERE device_id=$1 AND source='sensor' AND measured_at BETWEEN $2 AND $3 ${after}
+      ORDER BY measured_at,id LIMIT $${values.length}`,values)).rows;
+    if(!rows.length)break;
+    const chunk=rows.map(row=>csvLine([row.measured_at.toISOString(),row.quality,row.voltage_v,row.current_a,row.power_w,row.energy_kwh,row.frequency_hz,row.power_factor])).join("");
+    if(!res.write(chunk))await new Promise(resolve=>{const done=()=>{res.off("drain",done);res.off("close",done);resolve();};res.once("drain",done);res.once("close",done);});
+    cursor=rows.at(-1);
+    if(rows.length<2000)break;
+  }
+  if(!res.destroyed)res.end();
+});
 app.get("/api/v1/devices/:id/insights",auth,async(req,res)=>{if(!z.string().uuid().safeParse(req.params.id).success)return res.status(400).json({error:"invalid_device_id"});const device=(await query("SELECT id,device_uid FROM devices WHERE id=$1",[req.params.id])).rows[0];if(!device)return res.status(404).json({error:"not_found"});const model=await loadModel(device.device_uid);if(!model){const stats=(await query("SELECT MIN(measured_at) first_reading_at,MAX(measured_at) last_reading_at,COUNT(DISTINCT date_trunc('hour',measured_at)) hourly_buckets FROM readings WHERE device_id=$1 AND source='sensor' AND quality='valid' AND power_w IS NOT NULL",[device.id])).rows[0];return res.json(buildWaiting(stats));}const latest=(await query("SELECT measured_at,source,quality,power_w FROM readings WHERE device_id=$1 ORDER BY measured_at DESC LIMIT 1",[device.id])).rows[0]||null;res.json(buildInsights(model,device.device_uid,latest));});
 const streams=new Map(); function broadcast(deviceId,payload){for(const res of streams.get(deviceId)||[])res.write(`event: telemetry\ndata: ${JSON.stringify(payload)}\n\n`);}
 app.get("/api/v1/devices/:id/stream",auth,(req,res)=>{res.set({"Content-Type":"text/event-stream","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});res.flushHeaders();const id=req.params.id;if(!streams.has(id))streams.set(id,new Set());streams.get(id).add(res);res.write(`event: connected\ndata: {"status":"connected"}\n\n`);const heartbeat=setInterval(()=>res.write(": heartbeat\n\n"),15000);req.on("close",()=>{clearInterval(heartbeat);streams.get(id)?.delete(res);});});

@@ -41,6 +41,16 @@ paths:
       security: [cookieAuth: []]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: from, in: query, schema: { type: string, format: date-time } }, { name: to, in: query, schema: { type: string, format: date-time } }, { name: limit, in: query, schema: { type: integer, maximum: 2000 } }]
       responses: { '200': { description: Paginated readings } }
+  /devices/{id}/history:
+    get:
+      security: [cookieAuth: []]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: range, in: query, schema: { type: string, enum: [1h, 24h, 7d, 30d] } }]
+      responses: { '200': { description: Aggregated sensor history and recent readings for the selected range } }
+  /devices/{id}/history.csv:
+    get:
+      security: [cookieAuth: []]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: range, in: query, schema: { type: string, enum: [1h, 24h, 7d, 30d] } }]
+      responses: { '200': { description: Raw sensor readings as CSV for the selected range } }
   /devices/{id}/insights:
     get:
       security: [cookieAuth: []]

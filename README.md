@@ -27,7 +27,7 @@ Endpoint HTTP `/api/v1/ingest/telemetry` juga tersedia dengan bearer token peran
 ## Fitur MVP
 
 - Login Admin dan Viewer, dengan pembatasan akses di backend.
-- Overview, Live Monitoring, histori grafik, dan ekspor CSV.
+- Overview, Live Monitoring, histori grafik 1 jam/24 jam/7 hari/30 hari, dan ekspor CSV lengkap sesuai rentang. Grafik histori diringkas di server agar tetap ringan, sedangkan CSV berisi pembacaan sensor mentah.
 - Daftar perangkat, pengguna, alert, threshold, dan pengaturan tarif. Pembuatan perangkat dan pengguna hanya untuk Admin.
 - Migrasi database dan data awal saat backend pertama kali menyala. Data demo hanya dibuat jika `SEED_DEMO_DATA=true`.
 - AI Insights menampilkan perkiraan dan pemeriksaan anomali setelah model lulus validasi pada data sensor nyata.

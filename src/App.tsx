@@ -12,6 +12,7 @@ type Overview={device:Device|null;latest:Reading|null;history:Reading[];alerts:A
 type Site={id:string;name:string;timezone:string;description:string};
 type Threshold={id:string;metric:string;operator:string;threshold_value:number;severity:string;enabled:boolean;hysteresis:number;duration_seconds:number};
 type Insights={status:"waiting_for_model"|"invalid_model"|"stale_model"|"ready";reason?:string;method?:string;readiness?:{first_reading_at:string;last_reading_at:string;ready_at:string;hourly_buckets:number;coverage:number};model?:{trained_at:string;first_reading_at:string;last_reading_at:string;coverage:number;validation_hours:number;mae_w:number;rmse_w:number;constant_baseline_mae_w:number};forecast_24h?:{at:string;expected_w:number;lower_w:number;upper_w:number}[];estimated_7d_kwh?:number;interval_note?:string;anomaly?:{measured_at:string;observed_w:number;expected_w:number;threshold_w:number;score:number;is_anomaly:boolean}|null};
+type HistoryResponse={range:string;from:string;to:string;total_readings:number;points:{at:string;power_w:number|null;voltage_v:number|null;samples:number}[];recent:Pick<Reading,"id"|"measured_at"|"quality"|"voltage_v"|"current_a"|"power_w">[]};
 type Page="overview"|"live"|"history"|"alerts"|"devices"|"users"|"insights"|"settings";
 
 async function api<T>(url:string,options?:RequestInit,retry=true):Promise<T>{const res=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options?.headers||{})}});if(res.status===401&&retry){const refreshed=await fetch("/api/v1/auth/refresh",{method:"POST"});if(refreshed.ok)return api<T>(url,options,false);}if(!res.ok)throw new Error(res.status===403?"forbidden":"request_failed");if(res.status===204)return undefined as T;return res.json();}
@@ -50,7 +51,53 @@ function PowerChart({data}:{data:{t:string;power:number|null}[]}){return <div cl
 
 function Live({data}:{data:Overview}){const l=data.latest;const rows=[['Voltage',l?.voltage_v,'V'],['Current',l?.current_a,'A'],['Active power',l?.power_w,'W'],['Energy',l?.energy_kwh,'kWh'],['Frequency',l?.frequency_hz,'Hz'],['Power factor',l?.power_factor,'']];return <div className="page-stack"><PageTitle title="Live Monitoring"text="Detail pembacaan terakhir dan kualitas koneksi."/><div className="live-head"><div><Status status={data.device?.live_status||"offline"}/><h2>{data.device?.name}</h2><p>{data.device?.device_uid}</p></div><div><span>Measured at<strong>{when(l?.measured_at)}</strong></span><span>Received at<strong>{when(l?.received_at)}</strong></span><span>Sequence<strong>#{l?.sequence??"—"}</strong></span></div></div><div className="reading-table"><div className="reading-row heading"><span>Parameter</span><span>Nilai</span><span>Kualitas</span><span>Sumber</span></div>{rows.map(([n,v,u])=><div className="reading-row"key={n as string}><span>{n}</span><strong>{l?.quality==="valid"?`${fmt(v as number,3)} ${u}`:"—"}</strong><span className={`quality ${l?.quality}`}>{l?.quality||"no data"}</span><span>Telemetry</span></div>)}</div><div className="sensor-note"><Radio/><p><strong>Telemetry aktif:</strong> sistem menerima dan menyimpan pembacaan listrik secara real-time dengan interval lima detik.</p></div></div>}
 
-function HistoryPage({data}:{data:Overview}){const[range,setRange]=useState("24h");const hours=range==="1h"?1:range==="24h"?24:range==="7d"?168:720;const rows=data.history.filter(r=>Date.now()-new Date(r.measured_at).getTime()<hours*3600000);const chart=rows.map(r=>({t:new Intl.DateTimeFormat("id-ID",{hour:"2-digit",minute:"2-digit"}).format(new Date(r.measured_at)),power:r.power_w,voltage:r.voltage_v}));function csv(){const head="timezone=Asia/Jakarta\nmeasured_at,quality,voltage_v,current_a,power_w,energy_kwh,frequency_hz,power_factor";const body=rows.map(r=>[r.measured_at,r.quality,r.voltage_v,r.current_a,r.power_w,r.energy_kwh,r.frequency_hz,r.power_factor].join(","));const url=URL.createObjectURL(new Blob([[head,...body].join("\n")],{type:"text/csv"}));const a=document.createElement("a");a.href=url;a.download=`voltrix-${range}.csv`;a.click();URL.revokeObjectURL(url)}return <div className="page-stack"><PageTitle title="History & Analytics"text="Histori telemetry tersimpan dalam UTC dan ditampilkan dalam WIB."action={<button className="export"onClick={csv}><Download/>Export CSV</button>}/><div className="history-filter"><label>Rentang<select value={range}onChange={e=>setRange(e.target.value)}><option value="1h">1 jam</option><option value="24h">24 jam</option><option value="7d">7 hari</option><option value="30d">30 hari</option></select></label><span>{rows.length} pembacaan</span></div><Card title="Power & Voltage"sub={`Data telemetry · ${range}`}><div className="history-chart"><ResponsiveContainer width="100%"height="100%"><AreaChart data={chart}><CartesianGrid stroke="var(--grid)"strokeDasharray="3 5"vertical={false}/><XAxis dataKey="t"axisLine={false}tickLine={false}tick={{fill:"var(--muted)",fontSize:11}}minTickGap={28}/><YAxis yAxisId="p"axisLine={false}tickLine={false}tick={{fill:"var(--muted)",fontSize:11}}/><YAxis yAxisId="v"orientation="right"domain={[190,250]}hide/><Tooltip contentStyle={{background:"var(--card)",border:"1px solid var(--border)",borderRadius:10}}/><Area yAxisId="p"type="monotone"dataKey="power"stroke="#5f8f73"fill="rgba(95,143,115,.18)"/><Area yAxisId="v"type="monotone"dataKey="voltage"stroke="#d9a441"fill="transparent"/></AreaChart></ResponsiveContainer></div></Card><div className="history-table"><div><b>Waktu (WIB)</b><b>Voltage</b><b>Current</b><b>Power</b><b>Quality</b></div>{rows.slice().reverse().slice(0,25).map(r=><div key={r.id}><span>{when(r.measured_at)}</span><span>{fmt(r.voltage_v)} V</span><span>{fmt(r.current_a,2)} A</span><span>{fmt(r.power_w,0)} W</span><span className={`quality ${r.quality}`}>{r.quality}</span></div>)}</div></div>}
+function HistoryPage({data}:{data:Overview}){
+  const [range,setRange]=useState("24h");
+  const deviceId=data.device?.id;
+  const history=useQuery({
+    queryKey:["history",deviceId,range],
+    queryFn:()=>api<HistoryResponse>(`/api/v1/devices/${deviceId}/history?range=${range}`),
+    enabled:!!deviceId,
+    staleTime:30000,
+  });
+  const result=history.data;
+  const label=new Intl.DateTimeFormat("id-ID",{
+    timeZone:"Asia/Jakarta",day:range==="7d"||range==="30d"?"2-digit":undefined,
+    month:range==="7d"||range==="30d"?"short":undefined,hour:"2-digit",minute:"2-digit",
+  });
+  const chart=(result?.points||[]).map(point=>({
+    t:label.format(new Date(point.at)),power:point.power_w,voltage:point.voltage_v,
+  }));
+  const exportUrl=deviceId?`/api/v1/devices/${deviceId}/history.csv?range=${range}`:"";
+  return <div className="page-stack">
+    <PageTitle title="History & Analytics" text="Histori sensor tersimpan dalam UTC dan ditampilkan dalam WIB."
+      action={<button className="export" disabled={!deviceId||!result?.total_readings}
+        onClick={()=>{window.location.href=exportUrl}}><Download/>Export CSV</button>}/>
+    <div className="history-filter"><label>Rentang<select value={range} onChange={event=>setRange(event.target.value)}>
+      <option value="1h">1 jam</option><option value="24h">24 jam</option>
+      <option value="7d">7 hari</option><option value="30d">30 hari</option>
+    </select></label><span>{history.isLoading?"Memuat data…":`${fmt(result?.total_readings,0)} pembacaan sensor · ${chart.length} titik grafik`}</span></div>
+    {history.isError?<ErrorState retry={()=>history.refetch()}/>:history.isLoading?<Skeleton/>:<>
+      <Card title="Power & Voltage" sub={`Data sensor · ${range}`}><div className="history-chart">
+        <ResponsiveContainer width="100%" height="100%"><AreaChart data={chart}>
+          <CartesianGrid stroke="var(--grid)" strokeDasharray="3 5" vertical={false}/>
+          <XAxis dataKey="t" axisLine={false} tickLine={false} tick={{fill:"var(--muted)",fontSize:11}} minTickGap={28}/>
+          <YAxis yAxisId="p" axisLine={false} tickLine={false} tick={{fill:"var(--muted)",fontSize:11}}/>
+          <YAxis yAxisId="v" orientation="right" domain={[190,250]} hide/>
+          <Tooltip contentStyle={{background:"var(--card)",border:"1px solid var(--border)",borderRadius:10}}/>
+          <Area yAxisId="p" type="monotone" dataKey="power" stroke="#5f8f73" fill="rgba(95,143,115,.18)"/>
+          <Area yAxisId="v" type="monotone" dataKey="voltage" stroke="#d9a441" fill="transparent"/>
+        </AreaChart></ResponsiveContainer>
+      </div></Card>
+      {result?.total_readings===0&&<p className="insights-note">Belum ada pembacaan sensor dalam rentang ini.</p>}
+      <div className="history-table"><div><b>Waktu (WIB)</b><b>Voltage</b><b>Current</b><b>Power</b><b>Quality</b></div>
+        {result?.recent.map(row=><div key={row.id}><span>{when(row.measured_at)}</span><span>{fmt(row.voltage_v)} V</span>
+          <span>{fmt(row.current_a,2)} A</span><span>{fmt(row.power_w,0)} W</span>
+          <span className={`quality ${row.quality}`}>{row.quality}</span></div>)}
+      </div>
+    </>}
+  </div>;
+}
 
 function AlertsPage({user}:{user:User}){const qc=useQueryClient();const alerts=useQuery({queryKey:["alerts"],queryFn:()=>api<AlertRow[]>("/api/v1/alerts")});const ack=useMutation({mutationFn:(id:string)=>api(`/api/v1/alerts/${id}/acknowledge`,{method:"PATCH"}),onSuccess:()=>qc.invalidateQueries({queryKey:["alerts"]})});return <div className="page-stack"><PageTitle title="Alerts"text="Kejadian threshold, status perangkat, dan tindak lanjut."/>{alerts.isLoading?<Skeleton/>:<div className="alerts-list">{alerts.data?.map(a=><article key={a.id}><div className={`alert-symbol ${a.severity}`}><AlertTriangle/></div><div><div><strong>{a.message}</strong><span className={`alert-status ${a.status}`}>{a.status}</span></div><p>{a.device_name} · {a.metric}{a.observed_value!==null?` · ${fmt(a.observed_value)}`:""}</p><small>{when(a.triggered_at)}</small></div>{a.status==="open"&&user.role==="admin"&&<button onClick={()=>ack.mutate(a.id)}>Acknowledge</button>}</article>)}</div>}</div>}
 
