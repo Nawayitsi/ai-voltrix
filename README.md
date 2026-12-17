@@ -2,7 +2,7 @@
 
 Web monitoring listrik satu fase untuk ESP32 DevKit V1 + PZEM-004T. Telemetry perangkat dikirim melalui MQTT dan divalidasi sebelum disimpan ke PostgreSQL.
 
-> **Status:** MVP. Alur ML dasar sudah tersedia, tetapi model belum dapat dilatih dari backup yang ada karena semuanya berisi data simulator. Pembacaan PZEM pada perangkat fisik masih perlu validasi akhir.
+> **Status:** MVP. Pembacaan PZEM nyata sudah tersimpan. Training ML aktif setelah tiap perangkat mencapai 14 hari penuh data valid.
 
 ## Alur sistem
 
@@ -80,16 +80,17 @@ VOLTRIX_TEST_URL=https://voltrix.example.com npm test
 
 ## Dataset, training, dan alur ML
 
-Backup yang ada saat ini berisi **8.794 pembacaan simulator** pada salinan SQL terbesar, dan backup lain juga hanya berisi simulator. Tidak ada dataset sensor nyata yang layak untuk melatih model produksi dalam backup repo. Dataset mentah dan model hasil training diabaikan Git.
+Dataset mentah dan model hasil training diabaikan Git. Dataset produksi diekspor dari pembacaan sensor nyata di PostgreSQL; baris simulator tidak masuk training.
 
 Setelah ESP32 mengumpulkan data nyata, jalankan perintah berikut pada host yang memiliki container PostgreSQL:
 
 ```bash
-sh ops/export-ml-dataset.sh
-python3 ml/train.py --dataset ml/data/real-readings.csv --device voltrix-esp32s3-001
+sh ops/train-ml.sh voltrix-esp32s3-001
 ```
 
-Alurnya: `readings` PostgreSQL → CSV khusus `source=sensor` dan `quality=valid` → median daya per jam → pemisahan train/validasi menurut waktu → profil median untuk 24 jam lokal → perbandingan MAE dengan baseline konstan → model JSON per perangkat → API `/api/v1/devices/:id/insights` → halaman AI Insights. Training menolak data simulator, durasi di bawah 14 hari, cakupan di bawah 70%, validasi di bawah 48 jam, atau model yang kalah dari baseline konstan. Model yang datanya lebih tua dari 48 jam ditandai perlu dilatih ulang.
+Di VM produksi, job terjadwal menjalankan skrip tersebut empat kali sehari. Saat data belum mencapai syarat, skrip berhenti tanpa menulis model. Model yang lulus disimpan atomik di `ml/models` dan langsung dibaca API tanpa restart web.
+
+Alurnya: `readings` PostgreSQL → CSV khusus `source=sensor` dan `quality=valid` → median daya per jam → pemisahan train/validasi menurut waktu → perbandingan pola 24 jam dengan median konstan pada validasi → model JSON per perangkat → API `/api/v1/devices/:id/insights` → halaman AI Insights. Metode dengan MAE lebih rendah dipilih; halaman menampilkan metode yang digunakan. Training menolak data simulator, durasi di bawah 14 hari penuh, cakupan di bawah 70%, atau validasi di bawah 48 jam. Model yang datanya lebih tua dari 48 jam ditandai perlu dilatih ulang.
 
 Dashboard menampilkan perkiraan daya 24 jam, estimasi energi 7 hari dari profil per jam, MAE/RMSE validasi, dan selisih pembacaan terbaru terhadap pola. Pemeriksaan anomali ini **belum membuat alert otomatis**. API menyediakan rentang berdasarkan galat validasi; estimasi 7 hari belum divalidasi terpisah. Penjelasan format dan syarat dataset ada di [ml/data/README.md](./ml/data/README.md).
 

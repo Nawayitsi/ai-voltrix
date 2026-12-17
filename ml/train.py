@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -14,22 +15,30 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Jakarta")
-MIN_HOURS = 14 * 24
+MIN_DURATION = timedelta(days=14)
 MIN_COVERAGE = 0.70
 
 
-def parse_time(value):
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+def parse_timestamp(value):
+    normalized = value.strip().replace(" ", "T", 1) if " " in value else value.strip()
+    normalized = re.sub(r"([+-]\d{2})$", r"\1:00", normalized.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(normalized)
     if parsed.tzinfo is None:
         raise ValueError("measured_at must include a timezone")
     if parsed.astimezone(timezone.utc) > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise ValueError("dataset contains future readings")
-    return parsed.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    return parsed.astimezone(timezone.utc)
+
+
+def parse_time(value):
+    return parse_timestamp(value).replace(minute=0, second=0, microsecond=0)
 
 
 def read_hourly(dataset, device_uid):
     buckets = defaultdict(list)
     selected = 0
+    first_reading = None
+    last_reading = None
     with open(dataset, newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         required = {"device_uid", "measured_at", "source", "quality", "power_w"}
@@ -41,14 +50,17 @@ def read_hourly(dataset, device_uid):
             selected += 1
             if row["source"] != "sensor" or row["quality"] != "valid":
                 raise ValueError("selected device contains simulator or invalid readings")
-            hour = parse_time(row["measured_at"])
+            measured_at = parse_timestamp(row["measured_at"])
+            hour = measured_at.replace(minute=0, second=0, microsecond=0)
+            first_reading = measured_at if first_reading is None else min(first_reading, measured_at)
+            last_reading = measured_at if last_reading is None else max(last_reading, measured_at)
             power = float(row["power_w"])
             if not math.isfinite(power) or not 0 <= power <= 30000:
                 raise ValueError("power_w must be finite and between 0 and 30000")
             buckets[hour].append(power)
     if not selected:
         raise ValueError("no readings for selected device")
-    return sorted((hour, statistics.median(values)) for hour, values in buckets.items()), selected
+    return sorted((hour, statistics.median(values)) for hour, values in buckets.items()), selected, first_reading, last_reading
 
 
 def make_profile(points):
@@ -61,10 +73,10 @@ def make_profile(points):
 
 
 def train(dataset, device_uid, output_dir):
-    points, raw_count = read_hourly(dataset, device_uid)
+    points, raw_count, first_reading, last_reading = read_hourly(dataset, device_uid)
     total_hours = int((points[-1][0] - points[0][0]).total_seconds() / 3600) + 1
     coverage = len(points) / total_hours
-    if total_hours < MIN_HOURS or coverage < MIN_COVERAGE:
+    if last_reading - first_reading < MIN_DURATION or coverage < MIN_COVERAGE:
         raise ValueError(
             f"insufficient real data: {len(points)}/{total_hours} hourly buckets "
             f"({coverage:.1%}); need at least 14 days and 70% coverage"
@@ -76,17 +88,17 @@ def train(dataset, device_uid, output_dir):
     if len(training) < 7 * 24 or len(validation) < 48:
         raise ValueError("chronological training or validation window is too small")
 
-    profile = make_profile(training)
+    hourly_profile = make_profile(training)
+    constant = statistics.median(power for _, power in training)
+    baseline_mae = statistics.mean(abs(power - constant) for _, power in validation)
+    hourly_mae = statistics.mean(
+        abs(power - hourly_profile[t.astimezone(TZ).hour]) for t, power in validation
+    )
+    method = "hourly_median_baseline" if hourly_mae <= baseline_mae else "constant_median_baseline"
+    profile = hourly_profile if method == "hourly_median_baseline" else [round(constant, 3)] * 24
     errors = [power - profile[t.astimezone(TZ).hour] for t, power in validation]
     mae = statistics.mean(abs(error) for error in errors)
     rmse = math.sqrt(statistics.mean(error * error for error in errors))
-    constant = statistics.median(power for _, power in training)
-    baseline_mae = statistics.mean(abs(power - constant) for _, power in validation)
-    if mae > baseline_mae:
-        raise ValueError(
-            f"model failed validation: MAE {mae:.2f} W exceeds constant baseline "
-            f"{baseline_mae:.2f} W"
-        )
 
     training_residuals = [
         abs(power - profile[t.astimezone(TZ).hour]) for t, power in training
@@ -105,12 +117,12 @@ def train(dataset, device_uid, output_dir):
             digest.update(chunk)
     model = {
         "schema_version": 1,
-        "method": "hourly_median_baseline",
+        "method": method,
         "device_uid": device_uid,
         "timezone": "Asia/Jakarta",
         "trained_at": datetime.now(timezone.utc).isoformat(),
-        "first_reading_at": points[0][0].isoformat(),
-        "last_reading_at": points[-1][0].isoformat(),
+        "first_reading_at": first_reading.isoformat(),
+        "last_reading_at": last_reading.isoformat(),
         "dataset_sha256": digest.hexdigest(),
         "raw_readings": raw_count,
         "hourly_buckets": len(points),

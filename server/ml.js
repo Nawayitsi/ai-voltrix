@@ -13,10 +13,32 @@ export async function loadModel(deviceUid) {
   catch (error) { if (error.code === "ENOENT") return null; if (error instanceof SyntaxError) return {}; throw error; }
 }
 
+export function buildWaiting(stats) {
+  const first = stats?.first_reading_at ? new Date(stats.first_reading_at) : null;
+  const last = stats?.last_reading_at ? new Date(stats.last_reading_at) : null;
+  if (!first || !last || !Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime()))
+    return { status: "waiting_for_model", reason: "Belum ada pembacaan sensor valid untuk training." };
+  const readyAt = new Date(first.getTime() + 14 * 86400000);
+  const spanHours = Math.floor(last.getTime() / 3600000) - Math.floor(first.getTime() / 3600000) + 1;
+  const hourlyBuckets = Number(stats.hourly_buckets) || 0;
+  return {
+    status: "waiting_for_model",
+    reason: last < readyAt
+      ? "Model akan dilatih otomatis setelah 14 hari data sensor nyata terkumpul."
+      : "Data sudah mencapai 14 hari. Training otomatis sedang menyiapkan model.",
+    readiness: {
+      first_reading_at: first.toISOString(), last_reading_at: last.toISOString(),
+      ready_at: readyAt.toISOString(), hourly_buckets: hourlyBuckets,
+      coverage: spanHours > 0 ? Math.round(hourlyBuckets / spanHours * 1000) / 1000 : 0,
+    },
+  };
+}
+
 export function buildInsights(model, deviceUid, latest, now = new Date()) {
   if (!model) return { status: "waiting_for_model", reason: "Belum ada model dari data sensor nyata." };
   const valid = model.schema_version === 1 && model.device_uid === deviceUid
-    && model.method === "hourly_median_baseline" && model.timezone === "Asia/Jakarta"
+    && ["hourly_median_baseline", "constant_median_baseline"].includes(model.method)
+    && model.timezone === "Asia/Jakarta"
     && Array.isArray(model.hourly_profile_w) && model.hourly_profile_w.length === 24
     && model.hourly_profile_w.every(value => Number.isFinite(value) && value >= 0)
     && ["mae_w", "rmse_w", "error_p90_w", "anomaly_threshold_w"].every(key => Number.isFinite(model[key]) && model[key] >= 0)

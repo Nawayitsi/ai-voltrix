@@ -2,6 +2,7 @@
 .insights-empty svg{width:38px;height:38px;color:var(--sage-dark)}
 .insights-empty h2{font:700 20px Manrope;margin:0}
 .insights-empty p{max-width:560px;color:var(--muted);font-size:12px;line-height:1.6;margin:0}
+.insights-readiness{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:8px;color:var(--sage-dark);font-size:11px}
 .insights-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .insights-summary article{display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px}
 .insights-summary span,.insights-note{font-size:11px;color:var(--muted);line-height:1.6}
